@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emotion + EEG Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+            transition: transform 0.3s ease;
+        }
+        .card:hover { transform: translateY(-5px); }
+        .card h2 {
+            margin-bottom: 20px;
+            font-size: 1.4em;
+            color: #667eea;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+        #videoFeed {
+            width: 100%;
+            height: 300px;
+            border-radius: 12px;
+            background: #000;
+            object-fit: cover;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .emotion-display {
+            margin-top: 15px;
+            text-align: center;
+            font-size: 1.3em;
+            padding: 15px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            border-radius: 10px;
+        }
+        .emoji { font-size: 3em; display: block; margin: 10px 0; }
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+        .btn {
+            padding: 12px 25px;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            color: white;
+            font-weight: bold;
+            font-size: 1em;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+        .btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        }
+        .btn-start { background: linear-gradient(135deg, #28a745, #20c997); }
+        .btn-stop { background: linear-gradient(135deg, #dc3545, #c82333); }
+        .btn-save { background: linear-gradient(135deg, #007bff, #0056b3); }
+        .btn-reset { background: linear-gradient(135deg, #ff9800, #f57c00); }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border-bottom: 1px solid #e0e0e0; padding: 12px; text-align: center; }
+        thead { background: linear-gradient(135deg, #667eea, #764ba2); color: white; }
+        tbody tr:hover { background: #f5f7fa; }
+
+        .dropdown-container {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 1000;
+        }
+        .dropdown-content {
+            display: none;
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+            width: 400px;
+            max-height: 500px;
+            overflow-y: auto;
+            animation: slideUp 0.3s ease;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .dropdown-content.show { display: block; }
+        .dropdown-content h3 {
+            color: #667eea;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 8px;
+        }
+        .dropdown-btn {
+            padding: 15px 25px;
+            border-radius: 50px;
+            border: none;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            color: white;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+            transition: all 0.3s ease;
+        }
+        .dropdown-btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+        }
+        .chatbot-btn { background: linear-gradient(135deg, #667eea, #764ba2); }
+        .music-btn { background: linear-gradient(135deg, #f5576c, #f093fb); }
+        .activities-btn { background: linear-gradient(135deg, #4facfe, #00f2fe); }
+
+        .chat-message {
+            margin: 10px 0;
+            padding: 12px;
+            border-radius: 10px;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .chat-message.user {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            margin-left: 20px;
+        }
+        .chat-message.bot {
+            background: #f5f7fa;
+            color: #333;
+            margin-right: 20px;
+            border-left: 4px solid #667eea;
+        }
+
+        #chatArea {
+            max-height: 300px;
+            overflow-y: auto;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: #fafafa;
+            border-radius: 10px;
+        }
+
+        .chat-input-container { display: flex; gap: 10px; }
+        #chatInput {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #667eea;
+            border-radius: 25px;
+            font-size: 1em;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+        #chatInput:focus {
+            border-color: #764ba2;
+            box-shadow: 0 0 10px rgba(102, 126, 234, 0.3);
+        }
+        .send-btn {
+            padding: 12px 25px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        .send-btn:hover { transform: scale(1.05); }
+
+        .music-item {
+            margin: 10px 0;
+            padding: 15px;
+            background: linear-gradient(135deg, #ffe0e9, #ffd3e1);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-left: 4px solid #f5576c;
+            display: flex;
+            justify-content: space-between;
+        }
+        .music-item:hover {
+            transform: translateX(5px);
+            box-shadow: 0 4px 15px rgba(245, 87, 108, 0.3);
+        }
+
+        .music-item a { color: #d63447; text-decoration: none; font-weight: bold; }
+        .music-item a:hover { text-decoration: underline; }
+
+        .activity-item {
+            margin: 12px 0;
+            padding: 15px;
+            background: linear-gradient(135deg, #e0f7ff, #b3e5fc);
+            border-radius: 12px;
+            border-left: 4px solid #4facfe;
+            transition: all 0.3s ease;
+        }
+        .activity-item:hover {
+            transform: translateX(5px);
+            box-shadow: 0 4px 15px rgba(79, 172, 254, 0.3);
+        }
+        .activity-item h4 {
+            color: #0277bd;
+            margin-bottom: 5px;
+            display: flex;
+            gap: 8px;
+        }
+        .activity-item p {
+            color: #555;
+            font-size: 0.9em;
+        }
+
+        .eeg-status {
+            background: linear-gradient(135deg, #e0f7fa, #b2ebf2);
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 15px;
+            font-size: 0.95em;
+        }
+        .eeg-status p { margin: 6px 0; }
+
+        @media (max-width: 768px) {
+            .dashboard { grid-template-columns: 1fr; }
+            .dropdown-container { bottom: 20px; right: 20px; }
+            .dropdown-content { width: 280px; }
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #667eea; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #764ba2; }
+    </style>
+</head>
+<body>
+
+<h1>Deep Learning-Based Facial Emotion + EEG Dashboard</h1>
+
+<div class="dashboard">
+    <div class="card">
+        <h2>📹 Live Webcam Feed</h2>
+        <img id="videoFeed" src="{{ url_for('video_feed') }}" alt="Webcam">
+        <div class="emotion-display">
+            <span id="emoji" class="emoji">😐</span>
+            <div><strong>Emotion:</strong> <span id="currentEmotion">Neutral</span></div>
+            <div><strong>Confidence:</strong> <span id="confidence">0</span>%</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>📊 Emotion Confidence Trends</h2>
+        <canvas id="trendChart"></canvas>
+
+        <div class="eeg-status">
+            <h2 style="font-size: 1.2em; margin-bottom: 10px;">🧠 EEG Brain Activity</h2>
+            <p><strong>Brain State:</strong> <span id="brainState">Beta (Normal waves)</span></p>
+            <p><strong>Detected State:</strong> <span id="eegEmotion">Neutral</span></p>
+            <p><strong>Alpha Power:</strong> <span id="alphaBand">0</span></p>
+            <p><strong>Beta Power:</strong> <span id="betaBand">0</span></p>
+            <p><strong>Theta Power:</strong> <span id="thetaBand">0</span></p>
+            <p><strong>Gamma Power:</strong> <span id="gammaBand">0</span></p>
+        </div>
+    </div>
+</div>
+
+<div class="card" style="max-width:1400px;margin:20px auto;">
+    <div class="controls">
+        <button class="btn btn-start" onclick="startDetection()">▶ Start Detection</button>
+        <button class="btn btn-stop" onclick="stopDetection()">⏹ Stop</button>
+        <button class="btn btn-reset" onclick="resetData()">🔄 Reset Data</button>
+        <button class="btn btn-save" onclick="saveLog()">💾 Save Log</button>
+    </div>
+</div>
+
+<div class="card" style="max-width:1400px;margin:20px auto;">
+    <h2>📝 Emotion Detection Log</h2>
+    <table>
+        <thead>
+            <tr><th>Timestamp</th><th>Emotion</th><th>Confidence</th></tr>
+        </thead>
+        <tbody id="logTable">
+            <tr><td colspan="3">No data yet... Click 'Start Detection'</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Floating Buttons -->
+<div class="dropdown-container">
+
+    <!-- Chatbot Box -->
+    <div id="chatbotDropdown" class="dropdown-content">
+        <h3>💬 AI Emotion Assistant</h3>
+        <div id="chatArea">
+            <div class="chat-message bot"><strong>Bot:</strong> Hello! I'm your emotion-aware assistant. Start detection above, and I'll respond based on how you're feeling. Try saying 'Hi' to begin! 😊</div>
+        </div>
+        <div class="chat-input-container">
+            <input id="chatInput" type="text" placeholder="Type your message..." onkeypress="handleKeyPress(event)">
+            <button class="send-btn" onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+
+    <!-- Music Box -->
+    <div id="musicDropdown" class="dropdown-content">
+        <h3>🎵 Mood-Based Music</h3>
+        <div id="musicList">
+            <p style="text-align:center;color:#888;">Start detection to get music suggestions</p>
+        </div>
+    </div>
+
+    <!-- Activities Box -->
+    <div id="activitiesDropdown" class="dropdown-content">
+        <h3>🎯 Mood-Based Activities</h3>
+        <div id="activitiesList">
+            <p style="text-align:center;color:#888;">Start detection to get activities</p>
+        </div>
+    </div>
+
+    <button class="dropdown-btn chatbot-btn" onclick="toggleDropdown('chatbot')">💬 Chat</button>
+    <button class="dropdown-btn music-btn" onclick="toggleDropdown('music')">🎵 Music</button>
+    <button class="dropdown-btn activities-btn" onclick="toggleDropdown('activities')">🎯 Activities</button>
+</div>
+
+<script>
+let chart = new Chart(document.getElementById("trendChart"), {
+    type: "line",
+    data: {
+        labels: [],
+        datasets: [{
+            label: "Confidence %",
+            data: [],
+            borderColor: "#667eea",
+            backgroundColor: "rgba(102, 126, 234, 0.1)",
+            tension: 0.4,
+            fill: true
+        }]
+    },
+    options: {
+        responsive: true,
+        scales: { y: { beginAtZero: true, max: 100 } }
+    }
+});
+
+let updateInterval;
+let isDetecting = false;
+let lastEmotionSent = null;
+let chatbotInitialized = false;
+
+function startDetection() {
+    if (!isDetecting) {
+        isDetecting = true;
+        updateInterval = setInterval(updateData, 1000);
+        showNotification("Detection started", "success");
+    }
+}
+
+function stopDetection() {
+    if (isDetecting) {
+        isDetecting = false;
+        clearInterval(updateInterval);
+        fetch("/stop_camera", { method: "POST" });
+        showNotification("Detection stopped", "info");
+    }
+}
+
+function resetData() {
+    if (confirm("Reset all data?")) {
+        fetch("/reset_data", { method: "POST" })
+            .then(r => r.json())
+            .then(() => {
+                document.getElementById("currentEmotion").textContent = "Neutral";
+                document.getElementById("emoji").textContent = "😐";
+                document.getElementById("confidence").textContent = "0";
+                chart.data.labels = [];
+                chart.data.datasets[0].data = [];
+                chart.update();
+                document.getElementById("logTable").innerHTML =
+                    '<tr><td colspan="3">No data yet...</td></tr>';
+                chatbotInitialized = false;
+                lastEmotionSent = null;
+                
+                // Reset chat area
+                document.getElementById("chatArea").innerHTML = 
+                    '<div class="chat-message bot"><strong>Bot:</strong> Hello! I\'m your emotion-aware assistant. Start detection above, and I\'ll respond based on how you\'re feeling. Try saying \'Hi\' to begin! 😊</div>';
+            });
+    }
+}
+
+function updateData() {
+    fetch("/get_emotion_data")
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById("currentEmotion").textContent = data.current_emotion;
+            document.getElementById("emoji").textContent = data.emoji;
+            document.getElementById("confidence").textContent = data.confidence;
+
+            document.getElementById("brainState").textContent = data.eeg_status.brain_state;
+            document.getElementById("eegEmotion").textContent = data.eeg_status.eeg_emotion;
+            document.getElementById("alphaBand").textContent = data.eeg_status.alpha;
+            document.getElementById("betaBand").textContent = data.eeg_status.beta;
+            document.getElementById("thetaBand").textContent = data.eeg_status.theta;
+            document.getElementById("gammaBand").textContent = data.eeg_status.gamma;
+
+            updateLogTable(data.emotion_log);
+
+            if (data.trend_data.length) {
+                chart.data.labels = data.trend_data.map(d => d.time);
+                chart.data.datasets[0].data = data.trend_data.map(d => d.value);
+                chart.update();
+            }
+        });
+}
+
+function updateLogTable(logs) {
+    const tbody = document.getElementById("logTable");
+    if (!logs.length) {
+        tbody.innerHTML = '<tr><td colspan="3">No data</td></tr>';
+        return;
+    }
+    tbody.innerHTML = "";
+    logs.slice(-10).reverse().forEach(l => {
+        tbody.innerHTML += `<tr><td>${l.timestamp}</td><td>${l.emotion}</td><td>${l.confidence}</td></tr>`;
+    });
+}
+
+function saveLog() {
+    showNotification("Saving disabled in demo", "info");
+}
+
+function toggleDropdown(type) {
+    const dropdown = document.getElementById(type + "Dropdown");
+    const showing = dropdown.classList.contains("show");
+
+    document.querySelectorAll(".dropdown-content").forEach(d => d.classList.remove("show"));
+    if (!showing) dropdown.classList.add("show");
+
+    if (type === "chatbot") chatbotInitialized = true;
+
+    if (type === "music") {
+        fetch("/music")
+            .then(r => r.json())
+            .then(d => {
+                let list = "";
+                d.recommendations.forEach(m => {
+                    list += `<div class="music-item">
+                                <span>🎵 ${m.name}</span>
+                                <a href="${m.url}" target="_blank">▶ Play</a>
+                            </div>`;
+                });
+                document.getElementById("musicList").innerHTML = list;
+            });
+    }
+
+    if (type === "activities") {
+        fetch("/activities")
+            .then(r => r.json())
+            .then(d => {
+                let list = "";
+                d.activities.forEach(a => {
+                    list += `<div class="activity-item">
+                                <h4>${a.icon} ${a.name}</h4>
+                                <p>${a.description}</p>
+                             </div>`;
+                });
+                document.getElementById("activitiesList").innerHTML = list;
+            });
+    }
+}
+
+function sendMessage() {
+    const input = document.getElementById("chatInput");
+    const msg = input.value.trim();
+    if (!msg) return;
+
+    chatbotInitialized = true;
+
+    const area = document.getElementById("chatArea");
+    area.innerHTML += `<div class="chat-message user"><strong>You:</strong> ${msg}</div>`;
+    area.scrollTop = area.scrollHeight;
+
+    // Show typing indicator
+    const typingDiv = document.createElement('div');
+    typingDiv.className = 'chat-message bot';
+    typingDiv.id = 'typing';
+    typingDiv.innerHTML = '<strong>Bot:</strong> <i>typing...</i>';
+    area.appendChild(typingDiv);
+    area.scrollTop = area.scrollHeight;
+
+    // Get CURRENT emotion from the DOM (most reliable source)
+    const currentEmotion = document.getElementById("currentEmotion").textContent;
+    const currentConfidence = parseInt(document.getElementById("confidence").textContent) || 0;
+
+    // Send message with CURRENT emotion
+    fetch("/chatbot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+            message: msg,
+            current_emotion: currentEmotion,
+            confidence: currentConfidence
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        // Remove typing indicator
+        const typing = document.getElementById('typing');
+        if (typing) typing.remove();
+        
+        area.innerHTML += `<div class="chat-message bot"><strong>Bot:</strong> ${d.bot_reply}</div>`;
+        area.scrollTop = area.scrollHeight;
+    })
+    .catch(err => {
+        const typing = document.getElementById('typing');
+        if (typing) typing.remove();
+        area.innerHTML += `<div class="chat-message bot"><strong>Bot:</strong> Sorry, I encountered an error. Please try again.</div>`;
+        area.scrollTop = area.scrollHeight;
+    });
+
+    input.value = "";
+}
+
+function handleKeyPress(event) {
+    if (event.key === "Enter") sendMessage();
+}
+
+function showNotification(msg, type) {
+    const n = document.createElement("div");
+    n.textContent = msg;
+    n.style.cssText = `
+        position:fixed;top:20px;right:20px;padding:12px 20px;color:white;
+        border-radius:10px;z-index:2000;
+        background:${type==="success"?"#28a745":type==="info"?"#007bff":"#dc3545"};
+        box-shadow:0 4px 10px rgba(0,0,0,0.3);
+    `;
+    document.body.appendChild(n);
+    setTimeout(() => { n.remove(); }, 3000);
+}
+</script>
+
+</body>
+</html>
